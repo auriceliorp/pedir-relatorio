@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#3b2a22">
+<title>Pedir relatório</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%233b2a22'/><text x='50' y='70' font-size='56' text-anchor='middle'>🎤</text></svg>">
+<style>
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { font-family:system-ui, -apple-system, Roboto, sans-serif; background:#f5efe6; color:#3b2a22; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:26px; padding:24px; text-align:center; }
+  h1 { font-size:26px; margin:0; }
+  #bt { width:210px; height:210px; border:0; border-radius:50%; background:#c9962b; color:#2a1c15; cursor:pointer; box-shadow:0 10px 30px rgba(80,60,20,.3); font:inherit; -webkit-tap-highlight-color:transparent; }
+  #bt span { display:block; font-size:84px; line-height:1.1; } #bt b { font-size:20px; }
+  #bt.on { background:#b3402a; color:#fff; animation:p 1.2s infinite; }
+  @keyframes p { 0% { box-shadow:0 0 0 0 rgba(179,64,42,.5); } 100% { box-shadow:0 0 0 36px rgba(179,64,42,0); } }
+  @media (prefers-reduced-motion:reduce) { #bt.on { animation:none; } }
+  #tx { font-size:21px; line-height:1.4; min-height:60px; max-width:520px; margin:0; overflow-wrap:anywhere; }
+  #ex { color:#7a6a5c; font-size:16px; line-height:1.5; margin:0; }
+  #de { display:none; border:1px solid #cbb994; background:#fff; color:#3b2a22; border-radius:12px; padding:13px 22px; font:inherit; font-weight:600; cursor:pointer; }
+  a { color:#8a5a00; font-weight:600; }
+</style>
+</head>
+<body>
+<h1>Qual relatório você quer?</h1>
+<button id="bt" type="button"><span aria-hidden="true">🎤</span><b id="rot">Toque e fale</b></button>
+<p id="tx" role="status" aria-live="polite"></p>
+<button id="de" type="button">Falar de novo</button>
+<p id="ex">Por exemplo: “relatório de novembro” ou<br>“último domingo comparado com o anterior”</p>
+<script>
+// Página pública, sem dado nenhum: só ouve o pedido e abre o app, que continua exigindo o PIN.
+// Fica fora do Apps Script porque o Google restringe o microfone lá dentro.
+var APP = 'https://script.google.com/macros/s/AKfycbyH8DWJtKQqQX6wVnCXZszm4Cz_G-Q0lqjGy90ztvOfoxpaUdAEdrarFIiQGnVSzTv_/exec';
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition, atual = null, ida = null;
+function $(id) { return document.getElementById(id); }
+function rotulo(t, on) { $('rot').textContent = t; $('bt').classList.toggle('on', !!on); }
+function parado(msg) { rotulo('Toque e fale'); $('tx').textContent = msg || ''; }
+function semMic(negado) {
+  parado(negado ? 'O microfone está bloqueado. Toque no ícone ao lado do endereço, em Permissões, libere o Microfone e tente de novo.' : 'Este navegador não consegue ouvir. ');
+  if (!negado && /Android/i.test(navigator.userAgent)) {
+    var a = document.createElement('a'); a.textContent = 'Abrir no Chrome';
+    a.href = 'intent://' + location.host + location.pathname + '#Intent;scheme=https;package=com.android.chrome;end';
+    $('tx').appendChild(a);
+  }
+}
+function abrir(texto) {
+  rotulo('Abrindo…'); $('bt').disabled = true;
+  $('de').style.display = 'inline-block'; $('tx').textContent = '“' + texto + '”';
+  ida = setTimeout(function () { location.href = APP + '?pedido=' + encodeURIComponent(texto.slice(0, 600)); }, 1500);
+}
+function ouvir() {
+  if (atual) { atual.parar(); return; }
+  if (!SR) { semMic(false); return; }
+  var r = new SR(), final = '', parcial = '', erro = '', ligou = false, acabou = false, t = null;
+  var fim = function () {
+    if (acabou) return; acabou = true; clearTimeout(t); atual = null;
+    var texto = (final || parcial).trim();
+    if (erro === 'not-allowed') { semMic(true); return; }
+    if (erro === 'service-not-allowed' || erro === 'mudo') { semMic(false); return; }
+    if (erro === 'audio-capture') { parado('Não encontrei o microfone deste aparelho.'); return; }
+    if (erro === 'network') { parado('Sem internet para entender a voz. Tente de novo.'); return; }
+    if (texto.length < 4) { parado('Não ouvi nada. Toque no botão e tente de novo.'); return; }
+    abrir(texto);
+  };
+  r.parar = function () {
+    clearTimeout(t); if (!ligou) erro = 'mudo';
+    try { if (ligou) r.stop(); else r.abort(); } catch (e) {}
+    t = setTimeout(fim, ligou ? 3000 : 0);   // alguns navegadores não avisam que terminaram
+  };
+  r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false;
+  r.onstart = function () { ligou = true; clearTimeout(t); t = setTimeout(r.parar, 20000); rotulo('Ouvindo…', true); $('tx').textContent = 'Pode falar'; };
+  r.onresult = function (ev) {
+    final = ''; parcial = '';
+    for (var i = 0; i < ev.results.length; i++) { if (ev.results[i].isFinal) final += ev.results[i][0].transcript; else parcial += ev.results[i][0].transcript; }
+    parcial = final + parcial; $('tx').textContent = parcial;
+  };
+  r.onerror = function (ev) { if (!erro) erro = ev.error; };
+  r.onend = fim;
+  atual = r; rotulo('Ligando…'); $('tx').textContent = 'Se o celular perguntar, toque em Permitir';
+  t = setTimeout(r.parar, 15000);
+  try { r.start(); } catch (e) { erro = 'mudo'; fim(); }
+}
+function zerar() { clearTimeout(ida); $('bt').disabled = false; $('de').style.display = 'none'; parado(''); }
+$('bt').onclick = ouvir;
+$('de').onclick = function () { zerar(); ouvir(); };
+window.addEventListener('pageshow', function (e) { if (e.persisted) zerar(); });   // voltou do relatório pelo botão Voltar
+</script>
+</body>
+</html>
