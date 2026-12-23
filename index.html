@@ -5,30 +5,37 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#3b2a22">
-<title>Pedir relatório</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%233b2a22'/><text x='50' y='70' font-size='56' text-anchor='middle'>🎤</text></svg>">
+<title>Relatórios por voz</title>
+<link rel="icon" type="image/png" href="icone.png">
+<link rel="apple-touch-icon" href="icone.png">
 <style>
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
   body { font-family:system-ui, -apple-system, Roboto, sans-serif; background:#f5efe6; color:#3b2a22; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:26px; padding:24px; text-align:center; }
-  h1 { font-size:26px; margin:0; }
-  #bt { width:210px; height:210px; border:0; border-radius:50%; background:#c9962b; color:#2a1c15; cursor:pointer; box-shadow:0 10px 30px rgba(80,60,20,.3); font:inherit; -webkit-tap-highlight-color:transparent; }
-  #bt span { display:block; font-size:84px; line-height:1.1; } #bt b { font-size:20px; }
-  #bt.on { background:#b3402a; color:#fff; animation:p 1.2s infinite; }
-  @keyframes p { 0% { box-shadow:0 0 0 0 rgba(179,64,42,.5); } 100% { box-shadow:0 0 0 36px rgba(179,64,42,0); } }
-  @media (prefers-reduced-motion:reduce) { #bt.on { animation:none; } }
-  #tx { font-size:21px; line-height:1.4; min-height:60px; max-width:520px; margin:0; overflow-wrap:anywhere; }
+  h1 { font-size:28px; letter-spacing:-.01em; margin:0; }
+  #sub { margin:8px 0 0; font-size:17px; color:#6b5a4c; }
+  #bt { position:relative; width:220px; height:220px; margin:10px 0; border:0; border-radius:50%; background:linear-gradient(180deg,#dcb052,#b98521); color:#fff; cursor:pointer; box-shadow:0 0 0 12px rgba(201,150,43,.16), 0 16px 36px rgba(80,55,15,.32), inset 0 2px 0 rgba(255,255,255,.35); font:inherit; -webkit-tap-highlight-color:transparent; transition:transform .15s; }
+  #bt:active { transform:scale(.97); } #bt:focus-visible { outline:4px solid #3b2a22; outline-offset:16px; }
+  #bt svg { display:block; width:112px; height:112px; margin:0 auto; }
+  #bt.on { background:linear-gradient(180deg,#c9503a,#a03322); box-shadow:0 0 0 12px rgba(179,64,42,.14), 0 16px 36px rgba(110,35,20,.32); }
+  #bt.on::before, #bt.on::after { content:''; position:absolute; inset:0; border-radius:50%; border:3px solid #b3402a; animation:onda 2s ease-out infinite; pointer-events:none; }
+  #bt.on::after { animation-delay:1s; }
+  @keyframes onda { from { transform:scale(1); opacity:.6; } to { transform:scale(1.5); opacity:0; } }
+  @media (prefers-reduced-motion:reduce) { #bt.on::before, #bt.on::after { animation:none; opacity:0; } }
+  #rot { font-size:20px; font-weight:700; margin:0; }
+  #tx { font-size:21px; line-height:1.4; min-height:30px; max-width:520px; margin:0; overflow-wrap:anywhere; }
   #ex { color:#7a6a5c; font-size:16px; line-height:1.5; margin:0; }
   #de { display:none; border:1px solid #cbb994; background:#fff; color:#3b2a22; border-radius:12px; padding:13px 22px; font:inherit; font-weight:600; cursor:pointer; }
   a { color:#8a5a00; font-weight:600; }
 </style>
 </head>
 <body>
-<h1>Qual relatório você quer?</h1>
-<button id="bt" type="button"><span aria-hidden="true">🎤</span><b id="rot">Toque e fale</b></button>
+<header><h1>Relatórios de Frequência</h1><p id="sub">Solicite o seu relatório por voz</p></header>
+<button id="bt" type="button" aria-labelledby="rot"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor" stroke="none"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3M8.5 21.5h7"/></svg></button>
+<p id="rot">Toque para falar</p>
 <p id="tx" role="status" aria-live="polite"></p>
 <button id="de" type="button">Falar de novo</button>
-<p id="ex">Por exemplo: “relatório de novembro” ou<br>“último domingo comparado com o anterior”</p>
+<p id="ex">Exemplos: “Relatório de novembro” ou<br>“Último domingo comparado com o anterior”</p>
 <script>
 // Página pública, sem dado nenhum: só ouve o pedido e abre o app, que continua exigindo o PIN.
 // Fica fora do Apps Script porque o Google restringe o microfone lá dentro.
@@ -36,7 +43,7 @@ var APP = 'https://script.google.com/macros/s/AKfycbyH8DWJtKQqQX6wVnCXZszm4Cz_G-
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition, atual = null, ida = null;
 function $(id) { return document.getElementById(id); }
 function rotulo(t, on) { $('rot').textContent = t; $('bt').classList.toggle('on', !!on); }
-function parado(msg) { rotulo('Toque e fale'); $('tx').textContent = msg || ''; }
+function parado(msg) { rotulo('Toque para falar'); $('tx').textContent = msg || ''; }
 function semMic(negado) {
   parado(negado ? 'O microfone está bloqueado. Toque no ícone ao lado do endereço, em Permissões, libere o Microfone e tente de novo.' : 'Este navegador não consegue ouvir. ');
   if (!negado && /Android/i.test(navigator.userAgent)) {
@@ -50,13 +57,14 @@ function abrir(texto) {
   $('de').style.display = 'inline-block'; $('tx').textContent = '“' + texto + '”';
   ida = setTimeout(function () { location.href = APP + '?pedido=' + encodeURIComponent(texto.slice(0, 600)); }, 1500);
 }
-function ouvir() {
+function ouvir(sozinho) {
   if (atual) { atual.parar(); return; }
   if (!SR) { semMic(false); return; }
   var r = new SR(), final = '', parcial = '', erro = '', ligou = false, acabou = false, t = null;
   var fim = function () {
     if (acabou) return; acabou = true; clearTimeout(t); atual = null;
     var texto = (final || parcial).trim();
+    if (sozinho && !ligou) { parado(''); return; }   // o navegador exige um toque: fica só o botão
     if (erro === 'not-allowed') { semMic(true); return; }
     if (erro === 'service-not-allowed' || erro === 'mudo') { semMic(false); return; }
     if (erro === 'audio-capture') { parado('Não encontrei o microfone deste aparelho.'); return; }
@@ -70,7 +78,7 @@ function ouvir() {
     t = setTimeout(fim, ligou ? 3000 : 0);   // alguns navegadores não avisam que terminaram
   };
   r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false;
-  r.onstart = function () { ligou = true; clearTimeout(t); t = setTimeout(r.parar, 20000); rotulo('Ouvindo…', true); $('tx').textContent = 'Pode falar'; };
+  r.onstart = function () { ligou = true; clearTimeout(t); t = setTimeout(r.parar, 20000); rotulo('Ouvindo…', true); $('tx').textContent = 'Diga o relatório e o período'; };
   r.onresult = function (ev) {
     final = ''; parcial = '';
     for (var i = 0; i < ev.results.length; i++) { if (ev.results[i].isFinal) final += ev.results[i][0].transcript; else parcial += ev.results[i][0].transcript; }
@@ -83,9 +91,13 @@ function ouvir() {
   try { r.start(); } catch (e) { erro = 'mudo'; fim(); }
 }
 function zerar() { clearTimeout(ida); $('bt').disabled = false; $('de').style.display = 'none'; parado(''); }
-$('bt').onclick = ouvir;
+$('bt').onclick = function () { ouvir(); };
 $('de').onclick = function () { zerar(); ouvir(); };
 window.addEventListener('pageshow', function (e) { if (e.persisted) zerar(); });   // voltou do relatório pelo botão Voltar
+if (/[?&]ouvir=1/.test(location.search)) {   // veio do botão dentro do sistema: já começa a ouvir
+  history.replaceState(null, '', location.pathname);
+  ouvir(true);
+}
 </script>
 </body>
 </html>
