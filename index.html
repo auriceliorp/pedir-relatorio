@@ -57,38 +57,75 @@ function abrir(texto) {
   $('de').style.display = 'inline-block'; $('tx').textContent = '“' + texto + '”';
   ida = setTimeout(function () { location.href = APP + '?pedido=' + encodeURIComponent(texto.slice(0, 600)); }, 1500);
 }
+/* O navegador encerra a escuta sozinho em qualquer pausa da fala (no Android, mesmo com continuous). Por isso um pedido pode
+   juntar várias escutas: ela religa e soma o texto até a pessoa tocar no botão ou ficar ESPERA ms sem falar. */
+var ESPERA = 4000, SEM_FALA = 15000, MAXIMO = 120000;
+/** Soma um trecho ao texto. No Android um trecho pode vir repetido, já crescido ("relatório", "relatório de"): aí ele substitui o anterior. */
+function juntar(partes, novo) {
+  novo = novo.trim(); if (!novo) return partes;
+  var ult = partes[partes.length - 1] || '', a = ult.toLowerCase(), b = novo.toLowerCase();
+  if (a && (b === a || b.indexOf(a + ' ') === 0)) return partes.slice(0, -1).concat(novo);
+  if (a && a.indexOf(b + ' ') === 0) return partes;
+  return partes.concat(novo);
+}
 function ouvir(sozinho) {
   if (atual) { atual.parar(); return; }
   if (!SR) { semMic(false); return; }
-  var r = new SR(), final = '', parcial = '', erro = '', ligou = false, acabou = false, t = null;
+  var r = null, antes = [], agora = [], erro = '', ligou = false, parando = false, acabou = false, t = null, rapidas = 0;
+  var comeco = Date.now(), ultimaFala = 0, ligada = 0;
+  var texto = function () { return agora.reduce(juntar, antes).join(' '); };
   var fim = function () {
     if (acabou) return; acabou = true; clearTimeout(t); atual = null;
-    var texto = (final || parcial).trim();
+    try { r.abort(); } catch (e) {}   // garante o microfone desligado
+    var tx = texto().trim();
+    if (tx.length >= 4) { abrir(tx); return; }   // um erro no meio não joga fora o que já foi ouvido
     if (sozinho && !ligou) { parado(''); return; }   // o navegador exige um toque: fica só o botão
     if (erro === 'not-allowed') { semMic(true); return; }
     if (erro === 'service-not-allowed' || erro === 'mudo') { semMic(false); return; }
     if (erro === 'audio-capture') { parado('Não encontrei o microfone deste aparelho.'); return; }
     if (erro === 'network') { parado('Sem internet para entender a voz. Tente de novo.'); return; }
-    if (texto.length < 4) { parado('Não ouvi nada. Toque no botão e tente de novo.'); return; }
-    abrir(texto);
+    parado('Não ouvi nada. Toque no botão e tente de novo.');
   };
-  r.parar = function () {
-    clearTimeout(t); if (!ligou) erro = 'mudo';
+  var parar = function () {
+    if (parando) return; parando = true;
+    clearTimeout(t); if (!ligou) erro = erro || 'mudo';
+    if (ligou) rotulo('Só um instante…');
     try { if (ligou) r.stop(); else r.abort(); } catch (e) {}
     t = setTimeout(fim, ligou ? 3000 : 0);   // alguns navegadores não avisam que terminaram
   };
-  r.lang = 'pt-BR'; r.interimResults = true; r.continuous = false;
-  r.onstart = function () { ligou = true; clearTimeout(t); t = setTimeout(r.parar, 20000); rotulo('Ouvindo…', true); $('tx').textContent = 'Diga o relatório e o período'; };
-  r.onresult = function (ev) {
-    final = ''; parcial = '';
-    for (var i = 0; i < ev.results.length; i++) { if (ev.results[i].isFinal) final += ev.results[i][0].transcript; else parcial += ev.results[i][0].transcript; }
-    parcial = final + parcial; $('tx').textContent = parcial;
+  var esperar = function (ms) { if (parando) return; clearTimeout(t); t = setTimeout(parar, Math.max(0, Math.min(ms, comeco + MAXIMO - Date.now()))); };
+  var ligar = function () {
+    var x = r = new SR(), minha = function () { return x === r && !acabou; };
+    x.lang = 'pt-BR'; x.interimResults = true; x.continuous = true;
+    x.onstart = function () {
+      if (!minha()) return;
+      ligou = true; ligada = Date.now(); if (parando) { try { x.stop(); } catch (e) {} return; }
+      rotulo('Ouvindo… toque ao terminar', true); if (!ultimaFala) $('tx').textContent = 'Diga o relatório e o período';
+      esperar(ultimaFala ? Math.max(1500, ultimaFala + ESPERA - Date.now()) : SEM_FALA);
+    };
+    x.onspeechstart = function () { if (minha() && !agora.length) esperar(SEM_FALA); };   // há aparelhos que só mandam o texto no fim da frase
+    x.onspeechend = function () { if (minha() && ultimaFala) esperar(ESPERA); };
+    x.onresult = function (ev) {
+      if (!minha()) return;
+      var l = [], solto = '';
+      for (var i = 0; i < ev.results.length; i++) { if (ev.results[i].isFinal) l.push(ev.results[i][0].transcript); else solto += ev.results[i][0].transcript; }
+      agora = l.concat(solto).filter(function (p) { return p.trim(); }); ultimaFala = Date.now(); $('tx').textContent = texto();
+      esperar(ESPERA);
+    };
+    x.onerror = function (ev) { if (minha() && ev.error !== 'no-speech' && !erro) erro = ev.error; };
+    x.onend = function () {
+      if (!minha()) return;
+      antes = agora.reduce(juntar, antes); agora = [];
+      rapidas = Date.now() - ligada < 500 ? rapidas + 1 : 0;
+      var quieto = ultimaFala ? Date.now() - ultimaFala >= ESPERA : Date.now() - comeco >= SEM_FALA;
+      if (parando || erro || quieto || rapidas > 3 || Date.now() - comeco >= MAXIMO) { fim(); return; }
+      setTimeout(function () { if (!acabou && !parando) ligar(); else fim(); }, 150);
+    };
+    try { x.start(); } catch (e) { erro = 'mudo'; fim(); }
   };
-  r.onerror = function (ev) { if (!erro) erro = ev.error; };
-  r.onend = fim;
-  atual = r; rotulo('Ligando…'); $('tx').textContent = 'Se o celular perguntar, toque em Permitir';
-  t = setTimeout(r.parar, 15000);
-  try { r.start(); } catch (e) { erro = 'mudo'; fim(); }
+  atual = { parar: parar }; rotulo('Ligando…'); $('tx').textContent = 'Se o celular perguntar, toque em Permitir';
+  esperar(SEM_FALA);
+  ligar();
 }
 function zerar() { clearTimeout(ida); $('bt').disabled = false; $('de').style.display = 'none'; parado(''); }
 $('bt').onclick = function () { ouvir(); };
